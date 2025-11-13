@@ -1,0 +1,778 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Listicle Video Generator for TikTok & Shorts | Fast Content Card Maker</title>
+    <style>
+        :root { --primary: #2c3e50; --accent: #e67e22; --bg: #f0f2f5; }
+        body {
+            font-family: "Microsoft YaHei", sans-serif;
+            background-color: var(--bg);
+            margin: 0; padding: 20px;
+            display: flex; flex-direction: column; align-items: center;
+            height: 100vh; box-sizing: border-box;
+        }
+        h1 { margin-bottom: 20px; color: var(--primary); }
+        .container {
+            display: flex; gap: 20px;
+            background: white; padding: 25px;
+            border-radius: 16px;
+            box-shadow: 0 8px 30px rgba(0,0,0,0.1);
+            width: 100%; max-width: 1100px;
+            height: 85vh;
+        }
+        .controls {
+            flex: 1; display: flex; flex-direction: column; gap: 12px;
+            overflow-y: auto; padding-right: 10px;
+        }
+        .config-section {
+            padding: 15px; border: 1px solid #e0e0e0; border-radius: 8px;
+            margin-bottom: 15px;
+            background-color: #fcfcfc;
+        }
+        .config-section h3 {
+            margin-top: 0; font-size: 16px; color: var(--primary); border-bottom: 2px solid #eee; padding-bottom: 5px;
+        }
+        .input-group { display: flex; flex-direction: column; gap: 6px; }
+        .input-inline { display: flex; gap: 10px; }
+        .input-inline > div { flex: 1; }
+        label { font-size: 13px; font-weight: bold; color: #555; }
+        input[type="text"], textarea, input[type="number"] {
+            padding: 10px; border: 2px solid #eee; border-radius: 8px;
+            font-family: inherit; font-size: 14px;
+        }
+        input:focus, textarea:focus { border-color: var(--accent); outline: none; }
+        textarea { height: 120px; resize: vertical; }
+        
+        button {
+            background: var(--primary); color: white; border: none;
+            padding: 14px; border-radius: 8px; font-weight: bold;
+            cursor: pointer; margin-top: 10px; transition: 0.2s;
+        }
+        button:hover { background: #34495e; }
+        button:disabled { background: #ccc; cursor: not-allowed; }
+
+        .preview-area {
+            flex: 0 0 320px; display: flex; flex-direction: column;
+            align-items: center; background: #000;
+            border-radius: 12px; overflow: hidden;
+            position: relative;
+        }
+        canvas { 
+            width: 100%; 
+            height: 100%; 
+            object-fit: contain; 
+        }
+        
+        .status-bar {
+            position: absolute; bottom: 0; left: 0; right: 0;
+            background: rgba(0,0,0,0.7); color: white;
+            padding: 8px; font-size: 12px; text-align: center;
+            display: none;
+        }
+    </style>
+</head>
+<body onload="app.init()">
+
+    <h1>Listicle Video Generator: Make TikTok & Shorts Videos Fast</h1>
+
+    <div class="container">
+        <div class="controls">
+            
+            <div class="config-section">
+                <h3>1. Title Content & Style (Drag to reposition)</h3>
+                <div class="input-group">
+                    <label>Title Text</label>
+                    <input type="text" id="titleInput" value="8 Things You Must NEVER Do This Winter, According to Experts" oninput="app.updateTextBlocks()">
+                </div>
+
+                <div class="input-inline">
+                    <div class="input-group">
+                        <label>Font Size (px)</label>
+                        <input type="number" id="titleFontSize" value="100" min="50" max="200" step="10" oninput="app.updateTextBlocks()">
+                    </div>
+                    <div class="input-group">
+                        <label>Horizontal Padding (Left/Right)</label>
+                        <input type="number" id="titlePaddingX" value="40" min="10" max="100" step="5" oninput="app.updateTextBlocks()">
+                    </div>
+                </div>
+                <small style="color:var(--accent); font-weight: bold;">Tip: Drag the title and list items in the preview area to adjust their position.</small>
+            </div>
+
+            <div class="config-section">
+                <h3>2. List Content & Style (Auto-Paged, Continuous Video)</h3>
+                <div class="input-group">
+                    <label>List Content (One item per line)</label>
+                    <textarea id="contentInput" oninput="app.updateTextBlocks()">1. Open the window too aggressively in the morning
+2. Take showers with excessively hot water
+3. Eat too much right before bed
+4. Go outside without protecting your neck
+5. Over-compensate with high-calorie comfort foods
+6. Skip soaking your feet before bed
+7. Let your indoor air get too dry
+8. Take off your sweater immediately after exercise</textarea>
+                </div>
+            </div>
+            
+            <div class="config-section">
+                <h3>3. Background & Audio</h3>
+                <div class="input-inline">
+                    <div class="input-group">
+                        <label>Background Media (Image or MP4 Video)</label>
+                        <input type="file" id="bgInput" accept="image/*,video/*" onchange="app.init()">
+                    </div>
+                    <div class="input-group">
+                        <label>Background Music (Optional)</label>
+                        <input type="file" id="musicInput" accept="audio/*">
+                    </div>
+                </div>
+            </div>
+
+            <button id="startBtn" onclick="app.start()">🚀 Start Video Generation (Continuous)</button>
+            <div style="color: #666; font-size: 12px; margin-top: 5px;">
+                * Do not switch browser tabs during recording. This will generate a single, continuous video.
+            </div>
+        </div>
+
+        <div class="preview-area">
+            <canvas id="mainCanvas"></canvas>
+            <div id="statusBar" class="status-bar">Ready</div>
+        </div>
+    </div>
+
+    <video id="hiddenBgVideo" loop muted playsinline style="display: none;"></video>
+
+<script>
+/**
+ * 文本块抽象类 (TextBlock Class)
+ */
+class TextBlock {
+    constructor(id, text, y, fontSize, paddingX, isTitle = false, boxWidth = 900) {
+        this.id = id;
+        this.text = text;
+        this.y = y; 
+        this.fontSize = fontSize;
+        this.paddingX = paddingX; 
+        this.isTitle = isTitle;
+        this.boxWidth = boxWidth; 
+        
+        this.lineHeight = isTitle ? fontSize * 1.2 : fontSize * 1.25; 
+        this.paddingY = isTitle ? paddingX : 30; 
+        
+        this.lineCount = 1; 
+        this.currentHeight = 0; 
+        this.currentTextTotalHeight = 0; 
+
+        this.TEXT_MAX_WIDTH = this.boxWidth - (this.paddingX * 2);
+
+        this.calculateMetrics();
+    }
+
+    // 计算文字行数和盒子高度
+    calculateMetrics(ctx = null) {
+        if (!ctx) { 
+            ctx = document.createElement('canvas').getContext('2d');
+        }
+        ctx.font = `bold ${this.fontSize}px 'Microsoft YaHei'`; 
+
+        const words = this.text.split('');
+        let line = '';
+        let count = 0;
+
+        for (let n = 0; n < words.length; n++) {
+            const testLine = line + words[n];
+            const testWidth = ctx.measureText(testLine).width;
+
+            if (testWidth > this.TEXT_MAX_WIDTH && n > 0) {
+                count++;
+                line = words[n];
+            } else {
+                line = testLine;
+            }
+        }
+        this.lineCount = count + 1;
+        this.currentTextTotalHeight = this.lineCount * this.lineHeight;
+        this.currentHeight = this.currentTextTotalHeight + this.paddingY; 
+        if (this.isTitle) {
+            this.currentHeight = this.currentTextTotalHeight + (this.paddingY * 2); 
+        }
+    }
+
+    // 绘制文本块
+    draw(ctx, globalAlpha = 1) {
+        if (!this.text.trim()) return; 
+
+        ctx.globalAlpha = globalAlpha;
+
+        const boxX = (ctx.canvas.width - this.boxWidth) / 2;
+
+        if (this.isTitle) {
+            ctx.shadowColor = "rgba(0,0,0,0.3)";
+            ctx.shadowBlur = 10;
+            ctx.shadowOffsetX = 5;
+            ctx.shadowOffsetY = 5;
+        }
+
+        const bgColor = this.isTitle ? "#F4D03F" : "white";
+        ctx.beginPath();
+        if (ctx.roundRect) {
+            ctx.roundRect(boxX, this.y, this.boxWidth, this.currentHeight, 20);
+        } else {
+             ctx.rect(boxX, this.y, this.boxWidth, this.currentHeight);
+        }
+        ctx.fillStyle = bgColor;
+        ctx.fill();
+
+        if (this.isTitle) { 
+            ctx.shadowColor = "transparent";
+        }
+
+        ctx.fillStyle = "#000";
+        ctx.font = `bold ${this.fontSize}px 'Microsoft YaHei'`;
+        ctx.textAlign = "left";
+        ctx.textBaseline = "top";
+
+        const textStartX = boxX + this.paddingX;
+        const emptyVerticalSpace = this.currentHeight - this.currentTextTotalHeight;
+        const textStartY = this.y + (emptyVerticalSpace / 2); 
+
+        this._wrapTextInternal(ctx, this.text, textStartX, textStartY, this.TEXT_MAX_WIDTH, this.lineHeight);
+        ctx.globalAlpha = 1; 
+    }
+
+    // 内部的文字换行函数
+    _wrapTextInternal(ctx, text, x, y, maxWidth, lineHeight) {
+        const words = text.split('');
+        let line = '';
+        let currentLineY = y;
+
+        for (let n = 0; n < words.length; n++) {
+            const testLine = line + words[n];
+            const testWidth = ctx.measureText(testLine).width;
+
+            if (testWidth > maxWidth && n > 0) {
+                ctx.fillText(line, x, currentLineY);
+                line = words[n];
+                currentLineY += lineHeight;
+            } else {
+                line = testLine;
+            }
+        }
+        ctx.fillText(line, x, currentLineY);
+    }
+
+    // 碰撞检测
+    hitTest(px, py) {
+        const boxX = (app.engine.width - this.boxWidth) / 2;
+        return (px >= boxX && px <= boxX + this.boxWidth &&
+                py >= this.y && py <= this.y + this.currentHeight);
+    }
+}
+
+
+/**
+ * 视频生成核心引擎 (VideoEngine Class)
+ */
+class VideoEngine {
+    constructor(canvasId) {
+        this.canvas = document.getElementById(canvasId);
+        this.ctx = this.canvas.getContext('2d');
+        this.bgVideoEl = document.getElementById('hiddenBgVideo');
+        
+        this.width = 1080;
+        this.height = 1920;
+        this.canvas.width = this.width;
+        this.canvas.height = this.height;
+
+        this.isRecording = false;
+        this.resources = { bgType: 'none', bgObj: null, audioBuffer: null };
+        this.config = {}; 
+
+        this.textBlocks = []; // Only holds the blocks for the current view/page (Title + List Items)
+        this.titleBlock = null; 
+        
+        // V7.0 Paging & Timing properties
+        this.pages = []; 
+        this.totalDuration = 0;
+        this.ITEM_DURATION = 1.5; 
+        this.PAGE_FADE_DURATION = 0.5; // Fade out content, then fade in next content
+        this.START_BUFFER = 2.0; 
+
+        this.isDragging = false;
+        this.draggedBlock = null; 
+        this.dragYOffset = 0; 
+        
+        // V4.0 Object-Fit Correction Properties
+        this.scaleFactor = 1.0; 
+        this.contentOffsetY = 0; 
+    }
+
+    log(msg) {
+        const el = document.getElementById('statusBar');
+        el.style.display = 'block';
+        el.innerText = msg;
+    }
+
+    updateScaleFactor() {
+        const rect = this.canvas.getBoundingClientRect();
+        const rectWidth = rect.width;
+        const rectHeight = rect.height;
+        
+        const canvasAspectRatio = this.height / this.width; // 1920 / 1080 ≈ 1.778
+        const containerAspectRatio = rectHeight / rectWidth;
+
+        let renderedHeight;
+        
+        if (containerAspectRatio > canvasAspectRatio) {
+            renderedHeight = rectWidth * canvasAspectRatio;
+            this.contentOffsetY = (rectHeight - renderedHeight) / 2;
+        } else {
+            renderedHeight = rectHeight;
+            this.contentOffsetY = 0; 
+        }
+        
+        this.scaleFactor = this.height / renderedHeight; 
+    }
+    
+    // ... (loadResources, loadImage, drawCover methods omitted for brevity, unchanged) ...
+    async loadResources(config) {
+        this.config = config; 
+        // ... (Resource loading code) ...
+        if (config.bgFile) {
+            const url = URL.createObjectURL(config.bgFile);
+            if (config.bgFile.type.startsWith('video')) {
+                this.resources.bgType = 'video';
+                this.bgVideoEl.src = url;
+                await new Promise(r => this.bgVideoEl.onloadeddata = r);
+                this.bgVideoEl.loop = true;
+                this.bgVideoEl.muted = true;
+                this.bgVideoEl.currentTime = 0; 
+                this.bgVideoEl.play().catch(e => {}); 
+            } else {
+                this.resources.bgType = 'image';
+                this.resources.bgObj = await this.loadImage(url);
+            }
+        } else {
+            this.resources.bgType = 'color';
+        }
+
+        this.audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    }
+    
+    loadImage(url) { 
+        return new Promise((resolve) => {
+            const img = new Image();
+            img.onload = () => {
+                URL.revokeObjectURL(img.src); 
+                resolve(img);
+            };
+            img.src = url;
+        });
+    }
+
+    drawCover(media, cw, ch) {
+        const mw = media.videoWidth || media.width;
+        const mh = media.videoHeight || media.height;
+        const ratio = Math.max(cw / mw, ch / mh);
+        const centerShift_x = (cw - mw * ratio) / 2;
+        const centerShift_y = (ch - mh * ratio) / 2;
+        this.ctx.drawImage(media, 0, 0, mw, mh, centerShift_x, centerShift_y, mw * ratio, mh * ratio);
+    }
+    
+    toCanvasCoords(e) {
+        const rect = this.canvas.getBoundingClientRect();
+        
+        return {
+            x: (e.clientX - rect.left) * this.scaleFactor,
+            y: (e.clientY - rect.top - this.contentOffsetY) * this.scaleFactor
+        };
+    }
+    
+    // --- 拖动与预览 (Unchanged from V6.0 logic) ---
+    
+    enableDrag() {
+        this.canvas.onmousedown = (e) => {
+            if (this.isRecording) return; 
+            this.updateScaleFactor(); 
+            const { x, y } = this.toCanvasCoords(e);
+            
+            // Text blocks for drag detection are Title + Page 1 list items
+            const dragBlocks = [this.titleBlock, ...this.pages[0].listBlocks];
+            for (let i = dragBlocks.length - 1; i >= 0; i--) {
+                const block = dragBlocks[i];
+                if (block.hitTest(x, y)) {
+                    this.isDragging = true;
+                    this.draggedBlock = block;
+                    this.dragYOffset = y - block.y; 
+                    this.canvas.style.cursor = 'grabbing';
+                    break;
+                }
+            }
+        };
+
+        this.canvas.onmousemove = (e) => {
+            if (this.isRecording || !this.isDragging) return;
+            this.updateScaleFactor(); 
+            const { x, y } = this.toCanvasCoords(e);
+
+            if (this.draggedBlock) {
+                let newY = y - this.dragYOffset;
+                const minAllowableY = 50; 
+                const maxAllowableY = this.height - this.draggedBlock.currentHeight - 50; 
+                this.draggedBlock.y = Math.max(minAllowableY, Math.min(newY, maxAllowableY)); 
+
+                if(this.draggedBlock.isTitle) {
+                     app.updateTextBlocks(); // Recalculate list items relative to new title Y
+                }
+                this.previewLoop(); 
+            }
+        };
+
+        this.canvas.onmouseup = () => { 
+            this.isDragging = false; 
+            if(this.draggedBlock) {
+                 app.textBlockConfigs = app.textBlockConfigs.map(cfg => {
+                    if(cfg.id === this.draggedBlock.id) {
+                       return {...cfg, y: this.draggedBlock.y};
+                    }
+                    return cfg;
+                });
+            }
+            this.draggedBlock = null;
+            this.canvas.style.cursor = 'default'; 
+            this.previewLoop(); 
+        };
+        this.canvas.onmouseleave = this.canvas.onmouseup;
+    }
+
+    // --- Drawing & Recording (V7.0 Logic) ---
+    
+    previewLoop() {
+        if (this.isRecording || !this.pages.length) return;
+        this.drawFrame(0); // Draw the first frame of Page 1
+        if (this.resources.bgType === 'video') {
+            requestAnimationFrame(() => this.previewLoop());
+        }
+    }
+    
+    // V7.0 Draw Frame: Handles continuous time progression and page transitions
+    drawFrame(time) {
+        const ctx = this.ctx;
+        const w = this.width;
+        const h = this.height;
+
+        ctx.clearRect(0, 0, w, h);
+
+        // 1. Draw Background (Always)
+        if (this.resources.bgType === 'video') {
+            this.drawCover(this.bgVideoEl, w, h);
+        } else if (this.resources.bgType === 'image') {
+            this.drawCover(this.resources.bgObj, w, h);
+        } else {
+            ctx.fillStyle = '#333'; 
+            ctx.fillRect(0, 0, w, h);
+        }
+
+        // 2. Draw Title (Always Fixed)
+        if (this.titleBlock) {
+            this.titleBlock.draw(ctx);
+        } else {
+            return; // Cannot draw without title
+        }
+
+        if (!this.pages.length) return;
+
+        // 3. Find the Active Page
+        // Find the page whose duration includes the current time
+        let activePageIndex = this.pages.findIndex(p => time < p.startTime + p.duration);
+        
+        // If time exceeds total duration, or it's an instantaneous transition moment (time = endTime of previous), draw nothing for list
+        if (activePageIndex === -1) {
+             if (time >= this.totalDuration) return; // End of video
+             // This case handles the brief moment between pages (transition time)
+             activePageIndex = this.pages.length - 1; // Default to last page for safety if calculation is off
+        }
+
+        const activePage = this.pages[activePageIndex];
+        const timeOnPage = time - activePage.startTime;
+        
+        let listAlpha = 1;
+
+        // 4. Handle Page Transition Fade-In/Out
+        // Fade OUT the current list content before transition
+        if (timeOnPage > activePage.duration - this.PAGE_FADE_DURATION) {
+            listAlpha = 1 - ((timeOnPage - (activePage.duration - this.PAGE_FADE_DURATION)) / this.PAGE_FADE_DURATION);
+        } 
+        
+        // Fade IN the current list content after transition (only if it's not the very first page)
+        else if (activePageIndex > 0 && timeOnPage < this.PAGE_FADE_DURATION) {
+            listAlpha = (timeOnPage / this.PAGE_FADE_DURATION);
+        }
+
+        // 5. Draw List Items (Active Page Content)
+        activePage.listBlocks.forEach((block, index) => {
+            const itemAppearTime = this.START_BUFFER + (index * this.ITEM_DURATION);
+            
+            let itemAlpha = 1;
+            let offsetY = 0;
+
+            if (timeOnPage < itemAppearTime) return; // Item not yet revealed
+
+            // Item Reveal Animation
+            const animProgress = timeOnPage - itemAppearTime;
+            if (animProgress < 0.3) { 
+                itemAlpha = animProgress / 0.3;
+                offsetY = (1 - itemAlpha) * 50; 
+            }
+            
+            // Draw with combined alpha (Page fade * Item reveal)
+            const originalY = block.y;
+            block.y += offsetY; 
+            block.draw(ctx, itemAlpha * listAlpha);
+            block.y = originalY; 
+        });
+    }
+    
+    async startRecording() {
+        this.isRecording = true;
+        document.getElementById('startBtn').disabled = true;
+
+        if (this.config.audioFile) {
+             const arrayBuffer = await this.config.audioFile.arrayBuffer();
+             app.audioBuffer = await this.audioCtx.decodeAudioData(arrayBuffer);
+        }
+
+        if (this.resources.bgType === 'video') {
+            this.bgVideoEl.currentTime = 0;
+            this.bgVideoEl.play();
+        }
+
+        const finalDuration = this.totalDuration + this.PAGE_FADE_DURATION; // Add fade time for the last page
+        this.log(`🎬 Recording continuous video (Duration: ${finalDuration.toFixed(1)}s)...`);
+
+        const dest = this.audioCtx.createMediaStreamDestination();
+        let audioSource = null;
+        if (app.audioBuffer) { 
+            audioSource = this.audioCtx.createBufferSource();
+            audioSource.buffer = app.audioBuffer; 
+            audioSource.loop = true;
+            audioSource.connect(dest);
+            audioSource.start(0);
+        }
+
+        const canvasStream = this.canvas.captureStream(30); 
+        const tracks = [...canvasStream.getVideoTracks()];
+        if (audioSource) {
+            tracks.push(...dest.stream.getAudioTracks());
+        }
+        const combinedStream = new MediaStream(tracks);
+
+        const chunks = [];
+        const mime = MediaRecorder.isTypeSupported("video/webm;codecs=vp9") 
+            ? "video/webm;codecs=vp9" : "video/webm";
+        
+        const recorder = new MediaRecorder(combinedStream, { mimeType: mime, videoBitsPerSecond: 5000000 }); 
+
+        recorder.ondataavailable = e => { if(e.data.size > 0) chunks.push(e.data); };
+        
+        recorder.onstop = () => {
+            const blob = new Blob(chunks, { type: "video/webm" });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = `Listicle_Continuous_${Date.now()}.webm`; 
+            a.click();
+            
+            if (audioSource) audioSource.stop();
+            if (this.resources.bgType === 'video') this.bgVideoEl.pause();
+            
+            this.isRecording = false;
+            document.getElementById('startBtn').disabled = false;
+            this.log("🎉 Video Generated! Downloaded.");
+            this.previewLoop(); 
+        };
+
+        recorder.start();
+        let startTime = performance.now();
+        
+        const loop = () => {
+            if (!this.isRecording) return;
+            const now = performance.now();
+            const elapsed = (now - startTime) / 1000;
+            
+            this.drawFrame(elapsed); 
+
+            if (elapsed < finalDuration) {
+                this.log(`⏳ Rendering... ${(elapsed/finalDuration*100).toFixed(0)}%`);
+                requestAnimationFrame(loop);
+            } else {
+                recorder.stop();
+            }
+        };
+        loop();
+    }
+}
+
+
+// ==========================================
+// 页面交互逻辑 (App Control) 
+// ==========================================
+const app = {
+    engine: new VideoEngine('mainCanvas'),
+    textBlockConfigs: [], 
+    audioBuffer: null, 
+
+    getControlConfig() {
+         return {
+            title: document.getElementById('titleInput').value,
+            titleFontSize: parseInt(document.getElementById('titleFontSize').value || 100),
+            titlePaddingX: parseInt(document.getElementById('titlePaddingX').value || 40),
+            contentRaw: document.getElementById('contentInput').value, 
+            bgFile: document.getElementById('bgInput').files[0],
+            audioFile: document.getElementById('musicInput').files[0]
+        };
+    },
+
+    updateTextBlocks() {
+        const config = this.getControlConfig();
+        const contentLines = config.contentRaw.split('\n').filter(x => x.trim());
+
+        const fixedListFontSize = 60; 
+        const MAX_PAGE_HEIGHT = 1850; 
+        const defaultTitleY = 150;
+        
+        // --- 1. Calculate Title Block (Y persistence) ---
+        const existingTitleConfig = this.textBlockConfigs.find(c => c.id === 'title');
+        const currentTitleY = existingTitleConfig ? existingTitleConfig.y : defaultTitleY;
+
+        this.engine.titleBlock = new TextBlock(
+           'title', config.title, currentTitleY,
+            config.titleFontSize, config.titlePaddingX, true, 1000
+        );
+
+        if (!existingTitleConfig) {
+            this.textBlockConfigs.push({ id: 'title', y: currentTitleY, isTitle: true });
+        } else {
+             existingTitleConfig.y = currentTitleY; 
+        }
+        
+        // --- 2. Paging Logic (Calculate Pages and Timing) ---
+        this.engine.pages = []; 
+        let currentPageBlocks = []; 
+        let currentY = this.engine.titleBlock.y + this.engine.titleBlock.currentHeight; 
+        let pageStartTime = 0;
+        
+        const ITEM_DURATION = this.engine.ITEM_DURATION;
+        const START_BUFFER = this.engine.START_BUFFER;
+        const FADE_DURATION = this.engine.PAGE_FADE_DURATION;
+
+        const finalizePage = (isFinal = false) => {
+            if (currentPageBlocks.length === 0) return;
+            
+            // The time required to reveal all items on this page
+            const itemRevealTime = (currentPageBlocks.length - 1) * ITEM_DURATION; 
+            
+            // Total duration for the page: START_BUFFER + Reveal Time + Hold Time + FADE_DURATION
+            // We use a constant 1.5s hold time after the last item is revealed.
+            const pageDuration = START_BUFFER + itemRevealTime + 1.5 + FADE_DURATION;
+            
+            this.engine.pages.push({
+                startTime: pageStartTime,
+                duration: pageDuration,
+                listBlocks: [...currentPageBlocks] // Store copies of the calculated blocks
+            });
+            
+            pageStartTime += pageDuration;
+            currentPageBlocks = [];
+            currentY = this.engine.titleBlock.y + this.engine.titleBlock.currentHeight;
+        };
+        
+        contentLines.forEach((line, index) => {
+            const id = `item-${index}`;
+            const existingConfig = this.textBlockConfigs.find(c => c.id === id); 
+            
+            const tempBlock = new TextBlock(id, line, 0, fixedListFontSize, 40, false, 900);
+            const requiredHeight = tempBlock.currentHeight + 40; 
+
+            // Check if adding this item overflows the page AND we have items already
+            if (currentY + requiredHeight > MAX_PAGE_HEIGHT && currentPageBlocks.length > 0) {
+                finalizePage();
+            }
+
+            // Calculate the block's Y position
+            const defaultY = currentY + 40; 
+            let finalY = defaultY;
+
+            // Only persist drag Y for the very first item/page
+            if (this.engine.pages.length === 0 && existingConfig && typeof existingConfig.y === 'number') {
+                 const isManuallyDragged = Math.abs(existingConfig.y - defaultY) > 5;
+                 finalY = isManuallyDragged ? existingConfig.y : defaultY;
+            }
+            
+            const finalBlock = new TextBlock(id, line, finalY, fixedListFontSize, 40, false, 900);
+
+            currentY = finalY + finalBlock.currentHeight;
+            
+            // Update global config store
+            if (!existingConfig) {
+                this.textBlockConfigs.push({ id: id, y: finalY, isTitle: false });
+            } else {
+                existingConfig.y = finalY; 
+            }
+
+            currentPageBlocks.push(finalBlock); 
+
+            if (index === contentLines.length - 1) {
+                finalizePage(true);
+            }
+        });
+        
+        this.engine.totalDuration = pageStartTime; 
+
+        // 3. Update the engine's blocks for PREVIEW (Page 1 only)
+        if (this.engine.pages.length > 0) {
+            // Update engine's blocks array for preview loop's drawFrame(0)
+            this.engine.textBlocks = [...this.engine.pages[0].listBlocks];
+        } else {
+            this.engine.textBlocks = [];
+        }
+        
+        this.engine.previewLoop(); 
+        const pageCount = this.engine.pages.length || 1;
+        this.engine.log(`✅ Ready. Total Video Duration: ${this.engine.totalDuration.toFixed(1)}s. Content Pages: ${pageCount}. Showing Page 1.`);
+    },
+    
+    async init() {
+        const config = this.getControlConfig();
+        this.engine.log("🔄 Loading resources and starting preview...");
+        
+        await this.engine.loadResources(config); 
+        
+        this.updateTextBlocks(); 
+        
+        this.engine.enableDrag();
+        
+        this.engine.previewLoop();
+        
+        const pageCount = this.engine.pages.length || 1;
+        this.engine.log(`✅ Ready. Total Video Duration: ${this.engine.totalDuration.toFixed(1)}s. Content Pages: ${pageCount}. Showing Page 1.`);
+    },
+
+    async start() {
+        if(this.engine.pages.length === 0) {
+            this.engine.log("❌ Cannot record: No list items found.");
+            return;
+        }
+
+        const config = this.getControlConfig();
+        
+        await this.engine.loadResources(config); 
+        
+        await this.engine.startRecording();
+    }
+};
+
+</script>
+</body>
+</html>
